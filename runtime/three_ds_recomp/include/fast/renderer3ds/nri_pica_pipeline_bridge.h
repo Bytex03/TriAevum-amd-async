@@ -210,7 +210,7 @@ class NriPicaPipelineBridge final {
     // The description is copied; the queue must outlive Reset().
     NriPicaPipelineRequest RequestOwnedPipeline(
         NriPicaPipelineId pipelineId, const NriPicaGraphicsPipelineDesc& desc,
-        NriPicaPipelineFactory factory, PicaPreparationQueue& queue);
+        NriPicaPipelineFactory factory, PicaPreparationQueue& queue, bool urgent = false);
     // Render thread. Adopts a finished creation.
     NriPicaPipelineRequest PollOwnedPipeline(NriPicaPipelineId pipelineId);
     // Render thread. Runs the creation inline if no worker started it, or

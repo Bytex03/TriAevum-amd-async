@@ -350,6 +350,9 @@ class PicaRenderBackend {
         const PicaCompositionDrawReference&) const {
         return false;
     }
+    // True when a native-memory sequence should also be offered, ahead of its
+    // execution, to PreparePicaSequenceDraw: only to start its device programs.
+    [[nodiscard]] virtual bool PreparesNativeMemoryPrograms() const { return false; }
     virtual bool PreparePicaSequenceDraw(
         const PicaDrawView&, std::string* = nullptr) {
         return true;

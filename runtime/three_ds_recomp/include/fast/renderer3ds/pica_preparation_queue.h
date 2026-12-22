@@ -3,10 +3,12 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -31,6 +33,16 @@ class PicaPreparationTask final {
     std::atomic<State> mState{State::Queued};
 };
 
+// Opt-in: a scene draw whose pipeline is still being created is skipped, not
+// waited for (drivers without pipeline libraries have no program to draw with).
+inline bool DefersPendingNativePicaDraws() {
+    static const bool enabled = [] {
+        const char* value = std::getenv("TRIAEVUM_DEFER_PENDING_DRAWS");
+        return value != nullptr && std::string_view(value) == "1";
+    }();
+    return enabled;
+}
+
 // Preparation threads run below normal priority (the calling thread).
 void LowerPicaPreparationThreadPriority();
 
@@ -44,7 +56,9 @@ class PicaPreparationQueue final {
     PicaPreparationQueue(const PicaPreparationQueue&) = delete;
     PicaPreparationQueue& operator=(const PicaPreparationQueue&) = delete;
 
-    std::shared_ptr<PicaPreparationTask> Submit(std::function<void()> work);
+    // urgent: the submitter is about to wait for it, so it starts before the
+    // work nothing waits for.
+    std::shared_ptr<PicaPreparationTask> Submit(std::function<void()> work, bool urgent = false);
     // Runs a still-queued task inline, otherwise waits for its worker.
     void Complete(PicaPreparationTask& task);
     // Runs or waits for every submitted task (device teardown boundary).

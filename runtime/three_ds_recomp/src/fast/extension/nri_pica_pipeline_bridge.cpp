@@ -129,8 +129,8 @@ bool NriPicaPipelineBridge::CreateOwnedPipeline(
 }
 NriPicaPipelineRequest NriPicaPipelineBridge::RequestOwnedPipeline(
     NriPicaPipelineId pipelineId, const NriPicaGraphicsPipelineDesc& desc,
-    NriPicaPipelineFactory factory, Renderer3ds::PicaPreparationQueue& queue) {
-    return mBridge.RequestOwnedPipeline(pipelineId, desc, factory, queue);
+    NriPicaPipelineFactory factory, Renderer3ds::PicaPreparationQueue& queue, bool urgent) {
+    return mBridge.RequestOwnedPipeline(pipelineId, desc, factory, queue, urgent);
 }
 NriPicaPipelineRequest NriPicaPipelineBridge::PollOwnedPipeline(NriPicaPipelineId pipelineId) {
     return mBridge.PollOwnedPipeline(pipelineId);

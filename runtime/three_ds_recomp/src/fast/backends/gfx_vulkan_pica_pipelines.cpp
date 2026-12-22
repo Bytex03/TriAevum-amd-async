@@ -325,7 +325,9 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
                 recordInventory ? 1U : 0U, static_cast<unsigned>(acquisition));
         if (acquisition == NativePicaPipelineAcquisition::Background && mPreparationQueue) {
             const auto state = mNriPicaPipelineBridge.RequestOwnedPipeline(
-                record.Id, nriPipeline, Extension::NriPicaPipelineFactory::Default, *mPreparationQueue);
+                record.Id, nriPipeline, Extension::NriPicaPipelineFactory::Default, *mPreparationQueue,
+                Renderer3ds::DefersPendingNativePicaDraws() &&
+                    mNativePicaCompositionSchedule.Purpose() == Renderer3ds::PicaCompositionPurpose::NativeMemory);
             if (state == Extension::NriPicaPipelineRequest::Pending) {
                 if (pending != nullptr) *pending = true;
                 return record;

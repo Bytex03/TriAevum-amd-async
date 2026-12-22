@@ -59,7 +59,7 @@ class NriPicaPipelineBridge final {
         NriPicaPipelineFactory factory = NriPicaPipelineFactory::Default);
     NriPicaPipelineRequest RequestOwnedPipeline(
         NriPicaPipelineId pipelineId, const NriPicaGraphicsPipelineDesc& desc,
-        NriPicaPipelineFactory factory, Renderer3ds::PicaPreparationQueue& queue);
+        NriPicaPipelineFactory factory, Renderer3ds::PicaPreparationQueue& queue, bool urgent = false);
     NriPicaPipelineRequest PollOwnedPipeline(NriPicaPipelineId pipelineId);
     NriPicaPipelineRequest CompleteOwnedPipeline(NriPicaPipelineId pipelineId);
     [[nodiscard]] size_t PendingOwnedPipelineCount() const;

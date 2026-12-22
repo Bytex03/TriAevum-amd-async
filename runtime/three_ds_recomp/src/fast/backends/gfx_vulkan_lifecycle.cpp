@@ -336,7 +336,9 @@ void GfxRenderingAPIVulkan::Init() {
     if (mNativePicaPreparationMode != NativePicaPreparationMode::Synchronous && !mPreparationQueue) {
         const unsigned hardware = std::max(1U, std::thread::hardware_concurrency());
         mPreparationQueue = std::make_unique<Renderer3ds::PicaPreparationQueue>(
-            std::clamp(hardware / 4U, 1U, 3U));
+            // Waited-for native-memory pipelines share these threads.
+            Renderer3ds::DefersPendingNativePicaDraws() ? std::clamp(hardware * 3U / 8U, 1U, 6U)
+                                           : std::clamp(hardware / 4U, 1U, 3U));
     }
     std::fprintf(stderr, "TRIAEVUM_SHADER_PREPARATION mode=%s threads=%u libraries=%u all_libraries=%u\n",
         mNativePicaPreparationMode == NativePicaPreparationMode::Synchronous ? "sync"

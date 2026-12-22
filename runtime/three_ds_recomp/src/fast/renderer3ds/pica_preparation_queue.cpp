@@ -28,7 +28,7 @@ PicaPreparationQueue::~PicaPreparationQueue() {
     for (auto& thread : mThreads) thread.join();
 }
 
-std::shared_ptr<PicaPreparationTask> PicaPreparationQueue::Submit(std::function<void()> work) {
+std::shared_ptr<PicaPreparationTask> PicaPreparationQueue::Submit(std::function<void()> work, bool urgent) {
     auto task = std::make_shared<PicaPreparationTask>(std::move(work));
     if (mThreads.empty()) {
         Run(*task);
@@ -37,7 +37,8 @@ std::shared_ptr<PicaPreparationTask> PicaPreparationQueue::Submit(std::function<
     }
     {
         std::lock_guard lock(mMutex);
-        mQueue.push_back(task);
+        if (urgent) mQueue.push_front(task);
+        else mQueue.push_back(task);
     }
     mWake.notify_one();
     return task;

@@ -216,6 +216,7 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
                         std::string* error = nullptr) override;
     [[nodiscard]] bool WantsPicaSequenceDrawPreparation(
         const ::Fast::Renderer3ds::PicaCompositionDrawReference& draw) const override;
+    [[nodiscard]] bool PreparesNativeMemoryPrograms() const override;
     bool PreparePicaSequenceDraw(const GfxNativePicaDrawView& draw,
                                  std::string* error = nullptr) override;
     // Grass masks read the output alpha of the overlays they capture during
@@ -603,6 +604,13 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
         uint64_t SpecializedDraws = 0;
         uint64_t UberDraws = 0;
         uint64_t CompletedDraws = 0;
+        // Scene draws left out while their pipeline was prepared, and the
+        // frames that had any (TRIAEVUM_DEFER_PENDING_DRAWS=1).
+        uint64_t DeferredDraws = 0;
+        uint64_t DeferredFrames = 0;
+        uint64_t LastDeferredFrame = UINT64_MAX;
+        uint64_t ProgramOnlyDraws = 0;
+        double ProgramOnlyMilliseconds = 0.0;
         uint64_t ProgramTasks = 0;
         std::array<uint64_t, static_cast<size_t>(NativePicaUberUnavailable::Count)> UberUnavailable{};
         double CompleteMilliseconds = 0.0;
@@ -1349,6 +1357,9 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     // not), so the library policy no longer switches NRI's pipeline path.
     bool mExtendedDynamicStateEnabled = false;
     NativePicaPreparationMode mNativePicaPreparationMode = NativePicaPreparationMode::Synchronous;
+    // The draw being submitted only starts its program and pipeline
+    // (PreparePicaSequenceDraw of a native-memory sequence).
+    bool mNativePicaProgramOnlyDraw = false;
     bool mFrameReproducibleProgramSelection = false;
     bool mNativePicaProgramsPrepared = false;
     // The title's startup uber modules (SetStartupUberModules); empty: all.

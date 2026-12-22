@@ -336,6 +336,10 @@ void GfxRenderingAPIVulkan::FinishNativePicaAotShaders() {
         mNativePicaPreparationSummaryLogged = true;
         const auto& counters = mNativePicaPreparationCounters;
         const auto bridge = mNriPicaPipelineBridge.PipelineStatistics();
+        std::fprintf(stderr, "TRIAEVUM_DEFERRED_DRAWS draws=%llu frames=%llu program_only_draws=%llu program_only_ms=%.1f\n",
+                     static_cast<unsigned long long>(counters.DeferredDraws),
+                     static_cast<unsigned long long>(counters.DeferredFrames),
+                     static_cast<unsigned long long>(counters.ProgramOnlyDraws), counters.ProgramOnlyMilliseconds);
         std::fprintf(stderr,
                      "TRIAEVUM_HYBRID_PREPARATION specialized_draws=%llu uber_draws=%llu completed_draws=%llu "
                      "complete_ms=%.3f max_complete_ms=%.3f program_tasks=%llu uber_programs=%llu "

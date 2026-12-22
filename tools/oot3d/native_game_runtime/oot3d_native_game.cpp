@@ -372,6 +372,11 @@ std::optional<int> RunTriAevumToolMode(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+    // Measuring runs: an unbuffered line to a redirected file can cost the
+    // drawing thread over 10 ms on Windows. A crash loses the buffered tail.
+    if (const char* buffered = std::getenv("TRIAEVUM_STDERR_BUFFERED");
+        buffered != nullptr && buffered[0] == '1')
+        std::setvbuf(stderr, nullptr, _IOFBF, 1U << 20U);
 #ifdef _WIN32
     TriAevum::AttachDeveloperConsole(argc, argv);
     UseRuntimeLibraryDirectory();

@@ -1094,7 +1094,44 @@ bool NativeA32WindowSession::RunFrame() {
   }
 #endif
   const auto completedFrameTime = std::chrono::steady_clock::now();
+  // TRIAEVUM_SLOW_STEP_MS: where a long frame (over 100 ms) spent its time on
+  // the game thread. Scopes overlap as in PERF profile; only parts above 5 ms.
+  if (const double slowFrame = std::chrono::duration<double, std::milli>(
+          completedFrameTime - lastCompletedFrameTime).count();
+      slowFrame > 100.0 && Fast::Renderer3ds::SlowStepThresholdMilliseconds() >= 0.0) {
+    static constexpr const char *kPhases[15] = {
+        "guest", "frame_start", "host_frame_start", "input_poll", "renderer_frame_start",
+        "dsp_mix", "audio_output", "pica_submit", "pica_plan", "pica_backend", "pica_diagnostics",
+        "visual_presentation", "visual_replay", "present", "pacing_wait"};
+    std::string parts;
+    const auto add = [&parts](const char *name, double milliseconds) {
+      if (milliseconds < 5.0) return;
+      char item[96];
+      std::snprintf(item, sizeof(item), " %s=%.0f", name, milliseconds);
+      parts += item;
+    };
+    const auto phasesNow = phaseTiming.Values();
+    for (size_t i = 0; i < phasesNow.size(); ++i)
+      add(kPhases[i], (phasesNow[i] - phaseBeforeFrame[i]) * 1000.0);
+    const auto waitsNow = FrameWaitValues();
+    // The first ten are seconds, the rest counts.
+    for (size_t i = 0; i < 10U; ++i)
+      add(kNativeA32FrameWaitNames[i], (waitsNow[i] - waitsBeforeFrame[i]) * 1000.0);
+    if (launch.ProfileA32Runtime) {
+      const auto now = process.TimingStats();
+      const auto ctr = hostServicesStorage->RuntimeProfile();
+      add("p_dispatch", static_cast<double>(now.DispatchNanoseconds - processTimingBeforeFrame.DispatchNanoseconds) / 1.0e6);
+      add("p_svc", static_cast<double>(now.SvcNanoseconds - processTimingBeforeFrame.SvcNanoseconds) / 1.0e6);
+      add("p_romfs_read", static_cast<double>(ctr.RomFsReadNanoseconds - ctrTimingBeforeFrame.RomFsReadNanoseconds) / 1.0e6);
+      add("p_romfs_kib", static_cast<double>(ctr.RomFsReadBytes - ctrTimingBeforeFrame.RomFsReadBytes) / 1024.0);
+      add("p_gsp_trigger", static_cast<double>(ctr.TriggerCommandQueueNanoseconds - ctrTimingBeforeFrame.TriggerCommandQueueNanoseconds) / 1.0e6);
+    }
+    std::fprintf(stderr, "TRIAEVUM_SLOW_FRAME ms=%.0f frame=%llu vblanks=%llu%s\n", slowFrame,
+                 static_cast<unsigned long long>(runFrameCount),
+                 static_cast<unsigned long long>(vblankCount - vblanksBeforeFrame), parts.c_str());
+  }
   if (!preparationScreen.Done()) {
+
     preparationScreen.ObserveFrame(
         std::chrono::duration<double, std::milli>(completedFrameTime - lastCompletedFrameTime).count(),
         completedFrameTime);

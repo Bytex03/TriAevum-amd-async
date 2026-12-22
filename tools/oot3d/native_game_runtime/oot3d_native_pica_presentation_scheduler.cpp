@@ -265,8 +265,9 @@ bool Oot3dPicaPresentationScheduler::Execute(
   // Presentation work the backend needs ahead of native order (this sample's
   // shadow casters before their receivers) receives the draws it selects
   // first; every draw is still submitted below, in native order, exactly once.
-  // Native-memory execution keeps its canonical sequence untouched.
-  if (presentation) {
+  // Native-memory execution keeps its canonical sequence untouched; a backend
+  // that asks sees it first only to start the pipelines it will wait for.
+  if (presentation || backend.PreparesNativeMemoryPrograms()) {
     OptionalTimer timer(mTimings.Enabled, mTimings.DrawPreparationSeconds);
     size_t published = 0;
     for (size_t index = 0; index < sample.Draws.size(); ++index) {

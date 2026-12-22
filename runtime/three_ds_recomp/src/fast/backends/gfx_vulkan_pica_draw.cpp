@@ -334,8 +334,16 @@ GfxRenderingAPIVulkan::NativePicaGeometryPlacement GfxRenderingAPIVulkan::PlaceN
              baseOffset, false };
 }
 
+bool GfxRenderingAPIVulkan::PreparesNativeMemoryPrograms() const {
+    return mPreparationQueue != nullptr && Renderer3ds::DefersPendingNativePicaDraws();
+}
+
 bool GfxRenderingAPIVulkan::WantsPicaSequenceDrawPreparation(
     const Renderer3ds::PicaCompositionDrawReference& draw) const {
+    if (mNativePicaCompositionSchedule.Valid() &&
+        mNativePicaCompositionSchedule.Purpose() == Renderer3ds::PicaCompositionPurpose::NativeMemory)
+        return mFrameActive && PreparesNativeMemoryPrograms() &&
+               mNriPicaPipelineBridge.OwnedDrawsEnabled();
     // The directional and point shadow maps run at the opaque boundary of
     // this sample, so they need its opaque world before native order reaches it.
     const bool directionalMap =
@@ -484,6 +492,18 @@ GfxRenderingAPIVulkan::NativePicaWaterSurface GfxRenderingAPIVulkan::ResolveNati
 
 bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
     const GfxNativePicaDrawView& draw, std::string* error) {
+    if (mNativePicaCompositionSchedule.Valid() &&
+        mNativePicaCompositionSchedule.Purpose() == Renderer3ds::PicaCompositionPurpose::NativeMemory) {
+        // Best effort: the submission of the same draw reports any failure.
+        const auto start = std::chrono::steady_clock::now();
+        mNativePicaProgramOnlyDraw = true;
+        (void)SubmitPicaDraw(draw, nullptr);
+        mNativePicaProgramOnlyDraw = false;
+        ++mNativePicaPreparationCounters.ProgramOnlyDraws;
+        mNativePicaPreparationCounters.ProgramOnlyMilliseconds +=
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        return true;
+    }
     try {
         if (!mFrameActive || !mNativePicaCompositionSchedule.Valid() || !mPreparedShadowCasterFrame.Active() ||
             mPreparedShadowCasterFrame.FrameId() != mFrameCounter) {
@@ -903,6 +923,7 @@ bool GfxRenderingAPIVulkan::PreparePicaSequenceDraw(
 bool GfxRenderingAPIVulkan::SubmitPicaDraw(
     const GfxNativePicaDrawView& draw, std::string* error) {
     Renderer3ds::SlowStepScope slowStep("pica_draw");
+    const bool programOnly = std::exchange(mNativePicaProgramOnlyDraw, false);
     try {
         const bool collectCpuTimings = mDiagnostics.Enabled();
         using CpuClock = std::chrono::steady_clock;
@@ -954,7 +975,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             throw std::runtime_error("native PICA framebuffer dimensions are zero");
         }
 
-        if (mNativePicaCompositionSchedule.Valid()) {
+        if (!programOnly && mNativePicaCompositionSchedule.Valid()) {
             std::string scheduleError;
             const bool matched =
                 mNativePicaCompositionSchedule.ConsumeDraw(
@@ -2198,6 +2219,19 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // (or completed) when the draw selects its program below.
         if (!mPreparationQueue) AdoptNativePicaProgram(shaderIt->second, true);
         finishCpuStage(cpuTimings.ShaderCacheMilliseconds);
+        if (programOnly) {
+            // Start this draw's pipeline and leave: no target, schedule or
+            // geometry state is touched. The submission that follows waits for
+            // work the preparation threads already share.
+            AdoptNativePicaProgram(shaderIt->second, true);
+            mNativePicaDrawGeometryGuideAtReset = false;
+            bool pending = false;
+            (void)GetOrCreateNativePicaPipeline(
+                effectiveDraw, shaderIt->second, shaderVariant.Reactive, shaderVariant.Domain,
+                shaderVariant.RequestedFeatures, shaderVariant.AppliedFeatures, true, false, false,
+                NativePicaPipelineAcquisition::Background, &pending);
+            return true;
+        }
 
         if (!nativeMemoryOnly && mInteractiveGrassProviderPlan.Valid() && opaqueWorldDraw) {
             auto latestGrassPerspective =
@@ -2406,6 +2440,20 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 counters.UberToonDraws += decisions.Has(Extension::PicaEffectDecisions::Toon) ? 1U : 0U;
             }
         }
+        // TRIAEVUM_DEFER_PENDING_DRAWS=1: a presented 3D scene draw without a
+        // ready program is left out of this frame instead of stopping it; its
+        // pipeline finishes on the preparation threads. UI, offscreen targets
+        // and native-memory replays (read back by the guest) still complete.
+        if (selectedPipeline == nullptr && mPreparationQueue && Renderer3ds::DefersPendingNativePicaDraws() &&
+            sceneDraw && !nativeMemoryOnly && !sceneOverlayDraw && !NativeSceneOverlayDraw(draw) &&
+            Extension::IsNativeTopScreenTarget({renderTarget.Key.Width, renderTarget.Key.Height})) {
+            ++mNativePicaPreparationCounters.DeferredDraws;
+            if (mNativePicaPreparationCounters.LastDeferredFrame != mFrameCounter) {
+                mNativePicaPreparationCounters.LastDeferredFrame = mFrameCounter;
+                ++mNativePicaPreparationCounters.DeferredFrames;
+            }
+            return true;
+        }
         if (selectedPipeline == nullptr) {
             const auto completionStart = std::chrono::steady_clock::now();
             AdoptNativePicaProgram(shaderIt->second, true);
@@ -2420,6 +2468,16 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 mNativePicaPreparationCounters.CompleteMilliseconds += milliseconds;
                 mNativePicaPreparationCounters.MaximumCompleteMilliseconds =
                     std::max(mNativePicaPreparationCounters.MaximumCompleteMilliseconds, milliseconds);
+                if (Renderer3ds::NriPicaPipelineTraceEnabled())
+                    std::fprintf(stderr,
+                        "TRIAEVUM_PICA_DRAW_COMPLETED ms=%.1f frame=%llu domain=%u layer=%u isolated=%u overlay=%u "
+                        "memory_only=%u target=%ux%u op=%u applied=%08x\n",
+                        milliseconds, static_cast<unsigned long long>(mFrameCounter),
+                        static_cast<unsigned>(draw.CompositionDomain), static_cast<unsigned>(draw.Composition.Layer),
+                        draw.Composition.IsolatedLighting ? 1U : 0U, sceneOverlayDraw ? 1U : 0U,
+                        nativeMemoryOnly ? 1U : 0U, static_cast<unsigned>(renderTarget.Key.Width),
+                        static_cast<unsigned>(renderTarget.Key.Height), static_cast<unsigned>(draw.FragmentOperationMode),
+                        static_cast<unsigned>(shaderVariant.AppliedFeatures));
             }
         } else if (selectedProgram == &shaderIt->second) {
             ++mNativePicaPreparationCounters.SpecializedDraws;
