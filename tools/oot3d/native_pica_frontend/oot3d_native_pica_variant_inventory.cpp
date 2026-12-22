@@ -1172,7 +1172,7 @@ int main(int argc, char** argv) {
         } else if (argument == "--synthesize-recorded-contexts") {
             options.SynthesizeRecordedContexts = static_cast<unsigned>(std::stoul(next()));
         } else if (argument == "--neighbour") {
-            options.Neighbours.push_back(next());
+            options.Neighbours.push_back(next().string());
         } else if (argument == "--synthesize-effects") {
             options.SynthesizeEffects.push_back(next());
         } else if (argument == "--synthesis-trace") {

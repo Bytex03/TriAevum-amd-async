@@ -5,7 +5,8 @@
 namespace Fast::Extension {
 PicaPipelinePreparationItem ResolvePicaPipelinePreparationItem(
     const PicaGraphicsPipelineManifestEntry& entry,
-    const PicaAotShaderPack& pack, VkFormat depthFormat, PicaBuiltInFragmentLookup builtIn) {
+    const PicaAotShaderPack& pack, VkFormat depthFormat, PicaBuiltInFragmentLookup builtIn,
+    std::span<const Renderer3ds::PicaVertexArtifact> vertices) {
     if (!entry.Valid() || !entry.NriFragmentAvailable ||
         entry.DescriptorSchemaVersion != pack.DescriptorSchemaVersion())
         throw std::runtime_error("incompatible NRI pipeline recipe");
@@ -43,7 +44,15 @@ PicaPipelinePreparationItem ResolvePicaPipelinePreparationItem(
         entry.WritesReactiveMask, entry.OutlineOcclusionOnly, false, entry.RequestedFeatures,
         // The inventory records specialized programs only.
         false);
-    item.Descriptor.VertexSpirv = pack.Find(PicaAotShaderStage::Vertex, entry.VertexSource);
+    const Renderer3ds::PicaShaderSourceIdentity vertexSource{
+        entry.VertexSource.Id, entry.VertexSource.SecondaryHash, entry.VertexSource.Size};
+    for (const auto& artifact : vertices)
+        if (artifact.Source == vertexSource) {
+            item.Descriptor.VertexSpirv = artifact.Spirv;
+            break;
+        }
+    if (item.Descriptor.VertexSpirv.empty())
+        item.Descriptor.VertexSpirv = pack.Find(PicaAotShaderStage::Vertex, entry.VertexSource);
     const auto& source = entry.NriFragmentSource;
     if (builtIn != nullptr)
         item.Descriptor.FragmentSpirv = builtIn({source.Id, source.SecondaryHash, source.Size}, true);

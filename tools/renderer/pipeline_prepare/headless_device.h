@@ -4,6 +4,7 @@
 
 #include "fast/renderer3ds/nri_pica_pipeline_bridge.h"
 #include "fast/renderer3ds/pica_vulkan_device_profile.h"
+#include "fast/renderer3ds/pica_vrs.h"
 #include "fast/renderer3ds/vulkan_commands.h"
 #include <NRI.h>
 #include <Extensions/NRIRayTracing.h>
@@ -144,8 +145,25 @@ class HeadlessDevice final : public Fast::Renderer3ds::NriPicaInterop {
         std::vector<const char*> extensions{VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME};
         for (const char* extension : Fast::Renderer3ds::PicaPipelineStateExtensions(extendedDynamicState, PipelineLibraries))
             extensions.push_back(extension);
+        // The shading-rate dynamic state is part of every live PICA pipeline
+        // (gfx_vulkan_device.cpp): a device without it prepares other pipelines.
+        VkPhysicalDeviceFragmentShadingRateFeaturesKHR shadingRate{
+            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
+        if (Fast::Renderer3ds::PicaVrs::RequestedPolicy() != Fast::Renderer3ds::PicaVrs::SkyPolicy::Off &&
+            hasExtension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) {
+            VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+            query.pNext = &shadingRate;
+            getFeatures2(physical, &query);
+        }
+        const bool shadingRateEnabled = shadingRate.pipelineFragmentShadingRate == VK_TRUE;
+        shadingRate.primitiveFragmentShadingRate = VK_FALSE;
+        shadingRate.attachmentFragmentShadingRate = VK_FALSE;
+        if (shadingRateEnabled) extensions.push_back(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
+        Fast::Renderer3ds::PicaVrs::gDynamic.store(shadingRateEnabled);
         VkDeviceCreateInfo device{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
-        device.pNext = &v12; device.pEnabledFeatures = &coreFeatures;
+        shadingRate.pNext = &v12;
+        device.pNext = shadingRateEnabled ? static_cast<void*>(&shadingRate) : static_cast<void*>(&v12);
+        device.pEnabledFeatures = &coreFeatures;
         device.queueCreateInfoCount = 1; device.pQueueCreateInfos = &queue;
         device.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
         device.ppEnabledExtensionNames = extensions.data();

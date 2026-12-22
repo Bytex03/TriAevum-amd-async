@@ -347,7 +347,8 @@ int TriAevumPipelinePrepareMain(int argc, char** argv) {
         if (!startup.Cancelled)
             recipes.Run(entries.size(), workers, [&](size_t index, std::string& why) {
                 const auto item = Fast::Extension::ResolvePicaPipelinePreparationItem(entries[index], pack, depthFormat,
-                                                                                &Fast::Extension::FindPicaBuiltInFragmentSpirv);
+                                                                                &Fast::Extension::FindPicaBuiltInFragmentSpirv,
+                                                                                Oot3dNativeGame::TitleVertexArtifacts());
                 const bool prepared = bridge.PreparePipeline(item.Descriptor);
                 if (!prepared) why = "NRI rejected pipeline " + std::to_string(index);
                 return validated(prepared, why);

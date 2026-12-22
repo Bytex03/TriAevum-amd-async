@@ -202,7 +202,10 @@ TEST(PicaPipelineManifest, RecordsAndRoundTripsEveryInstrumentationFeature) {
     auto entry = MakeEntry();
     const auto later = PicaShaderInstrumentationFeature::NormalGuideTextureRelief |
                        PicaShaderInstrumentationFeature::PointShadowLighting |
-                       PicaShaderInstrumentationFeature::FaceNormalGuide;
+                       PicaShaderInstrumentationFeature::FaceNormalGuide |
+        PicaShaderInstrumentationFeature::FragmentLightingOperand |
+        PicaShaderInstrumentationFeature::FragmentLightingBalance |
+        PicaShaderInstrumentationFeature::NativeFragmentLitShadows;
     entry.RequestedFeatures |= later;
     entry.AppliedFeatures |= later | PicaShaderInstrumentationFeature::MaterialGuideBaseline;
     entry.ShaderOutputs.WritesFaceNormalGuide = true;
@@ -224,7 +227,7 @@ TEST(PicaPipelineManifest, RecordsAndRoundTripsEveryInstrumentationFeature) {
     auto unrequested = entry;
     unrequested.AppliedFeatures |= PicaShaderInstrumentationFeature::PbrMaterial;
     EXPECT_FALSE(unrequested.Valid());
-    entry.RequestedFeatures |= static_cast<PicaShaderInstrumentationFeature>(1U << 18U);
+    entry.RequestedFeatures |= static_cast<PicaShaderInstrumentationFeature>(1U << 22U);
     EXPECT_FALSE(entry.Valid());
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
