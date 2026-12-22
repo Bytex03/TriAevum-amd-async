@@ -2372,7 +2372,14 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         Renderer3ds::PicaDevicePipelineRecord* selectedPipeline = nullptr;
         GfxNativePicaDrawView uberDraw;
         const GfxNativePicaDrawView* selectedDraw = &effectiveDraw;
+        // TRIAEVUM_MONOLITHIC_UBER=2 keeps the always-available programs, to
+        // compare their image and GPU cost with the specialized ones.
+        static const bool onlyAlwaysAvailable = [] {
+            const char* value = std::getenv("TRIAEVUM_MONOLITHIC_UBER");
+            return value != nullptr && value[0] == '2';
+        }();
         if (mNativePicaPreparationMode != NativePicaPreparationMode::Uber &&
+            !(mMonolithicAlwaysAvailable && onlyAlwaysAvailable) &&
             AdoptNativePicaProgram(shaderIt->second, false)) {
             bool specializedPending = false;
             selectedPipeline = &GetOrCreateNativePicaPipeline(
@@ -2401,7 +2408,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     auto& uberPipeline = GetOrCreateNativePicaPipeline(
                         uberDraw, *uberProgram, shaderVariant.Reactive, shaderVariant.Domain,
                         shaderVariant.RequestedFeatures, shaderVariant.AppliedFeatures, false, false, false,
-                        NativePicaPipelineAcquisition::Libraries);
+                        mMonolithicAlwaysAvailable ? NativePicaPipelineAcquisition::MonolithicAlwaysAvailable
+                                                   : NativePicaPipelineAcquisition::Libraries);
                     const double acquired = std::chrono::duration<double, std::milli>(
                         std::chrono::steady_clock::now() - acquireStart).count();
                     mNativePicaPreparationCounters.UberAcquireMilliseconds += acquired;
@@ -3943,15 +3951,23 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 .EffectiveFragmentSourceIdentity = effectiveDraw.FragmentShaderSourceIdentity,
             });
         }
+        // Without pipeline libraries an always-available program must not take
+        // the path that needs them.
+        const auto uberAcquisition = mMonolithicAlwaysAvailable
+            ? NativePicaPipelineAcquisition::MonolithicAlwaysAvailable : NativePicaPipelineAcquisition::Libraries;
         const auto* coveragePipeline = drawVariant.FragmentOutputs.SceneDomainTransparentDepthOverlay
             ? &GetOrCreateNativePicaPipeline(
                 *selectedDraw, *selectedProgram, drawVariant.Reactive,
                 drawVariant.Domain, drawVariant.RequestedFeatures, drawVariant.AppliedFeatures,
                 selectedDraw != &uberDraw, true, !nriOwnedDraw,
                 selectedDraw == &uberDraw && nriOwnedDraw
-                    ? NativePicaPipelineAcquisition::Libraries
+                    ? uberAcquisition
                     : NativePicaPipelineAcquisition::Blocking)
             : nullptr;
+        // Its outline coverage joins once that pipeline is ready.
+        if (coveragePipeline != nullptr && nriOwnedDraw &&
+            !mNriPicaPipelineBridge.OwnedPipelineReady(coveragePipeline->Id))
+            coveragePipeline = nullptr;
         // Exclude scissor (mode 1) rasterizes the target minus a rectangle.
         // Vulkan takes one scissor per draw: partition the visible region into
         // disjoint rectangles and submit the same draw once per rectangle, so
@@ -4045,8 +4061,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                     : !depthWritingOpaque ? (draw.DepthTestEnabled ? 'b' : 'n')
                     : static_cast<char>('0' + std::min<int>(reason, 9));
             if (reason == 0U) {
-                const auto acquisition = selectedDraw == &uberDraw ? NativePicaPipelineAcquisition::Libraries
-                                                                  : backgroundAcquisition;
+                const auto acquisition = selectedDraw == &uberDraw ? uberAcquisition : backgroundAcquisition;
                 bool depthPending = false, equalPending = false;
                 mNativePicaPrepassVariant = discards ? 3U : 1U;
                 const auto depthOnly = GetOrCreateNativePicaPipeline(
@@ -4200,8 +4215,25 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             nriDraw.PipelineId = coveragePipeline ? coveragePipeline->Id : drawPipeline.Id;
             nriOwnedDrawBound = nriOwnedDraw && mNriPicaPipelineBridge.BindOwnedDraw(nriDraw);
             if (nriOwnedDraw && !nriOwnedDrawBound) {
-                throw std::runtime_error("NRI PICA draw binding failed in an NRI-owned "
-                                         "rendering scope");
+                // One missing draw is better than ending the game. The first
+                // ones are logged with their cause.
+                static uint32_t reported = 0;
+                if (reported < 64U) {
+                    ++reported;
+                    uint32_t emptyUniforms = 0;
+                    for (size_t index = 0; index < nriDraw.Uniforms.size(); ++index)
+                        if (nriDraw.Uniforms[index].Size == 0U) emptyUniforms |= 1U << index;
+                    SPDLOG_ERROR("NRI PICA draw skipped: {} [pipeline={} ready={} program={} memory_only={} frame={} "
+                                 "count={} indexed={} bindings={} vertex_buffer={} uniform_buffer={} empty_uniforms={:x} "
+                                 "vertex_shader={} fragment_shader={}]",
+                                 mNriPicaPipelineBridge.LastBindFailure(), nriDraw.PipelineId.Value,
+                                 mNriPicaPipelineBridge.OwnedPipelineReady(nriDraw.PipelineId),
+                                 selectedDraw == &uberDraw ? "uber" : "specialized", nativeMemoryOnly, mFrameCounter,
+                                 nriDraw.VertexOrIndexCount, nriDraw.Indexed, nriDraw.VertexBindings.size(),
+                                 nriDraw.VertexBufferSize, nriDraw.UniformBufferSize, emptyUniforms,
+                                 draw.VertexShaderKey, draw.FragmentShaderKey);
+                }
+                return;
             }
             if (nriOwnedDrawBound && coveragePipeline != nullptr) {
                 nriDraw.PipelineId = drawPipeline.Id;
@@ -4260,7 +4292,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             abVariant = &GetOrCreateNativePicaPipeline(
                 *selectedDraw, *selectedProgram, drawVariant.Reactive, drawVariant.Domain,
                 drawVariant.RequestedFeatures, drawVariant.AppliedFeatures, false, false, !nriOwnedDraw,
-                selectedDraw == &uberDraw ? NativePicaPipelineAcquisition::Libraries
+                selectedDraw == &uberDraw ? uberAcquisition
                                           : NativePicaPipelineAcquisition::Blocking);
             Extension::SetPicaAbOverride(0U);
             if (abVariant->Id.Value == pipelineRecord.Id.Value ||

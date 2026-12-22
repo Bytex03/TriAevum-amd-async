@@ -326,6 +326,9 @@ void GfxRenderingAPIVulkan::Init() {
          mNativePicaPreparationMode == NativePicaPreparationMode::Uber) &&
         (!mGraphicsPipelineLibrariesEnabled || !mNriPicaPipelineBridge.OwnedDrawsEnabled())) {
         // No prepared parts to link: specialized programs complete instead.
+        const char* monolithic = std::getenv("TRIAEVUM_MONOLITHIC_UBER");
+        mMonolithicAlwaysAvailable = Renderer3ds::DefersPendingNativePicaDraws() &&
+            mNriPicaPipelineBridge.OwnedDrawsEnabled() && (monolithic == nullptr || monolithic[0] != '0');
         mNativePicaPreparationMode = NativePicaPreparationMode::Complete;
     }
     // A log line (R-G1b-N1): no unconditional stderr output in the products.
@@ -339,6 +342,27 @@ void GfxRenderingAPIVulkan::Init() {
             // Waited-for native-memory pipelines share these threads.
             Renderer3ds::DefersPendingNativePicaDraws() ? std::clamp(hardware * 3U / 8U, 1U, 6U)
                                            : std::clamp(hardware / 4U, 1U, 3U));
+    }
+    if (mMonolithicAlwaysAvailable) {
+        // Another build's programs would prepare pipelines no draw asks for.
+        uint64_t stamp = 14695981039346656037ULL;
+        for (const auto& artifact : Extension::UberFragmentArtifacts())
+            for (const uint64_t value : {artifact.Source.Id, artifact.Source.SecondaryHash,
+                                         static_cast<uint64_t>(artifact.Spirv.size())})
+                stamp = (stamp ^ value) * 1099511628211ULL;
+        auto path = VulkanPipelineCachePath(true);
+        if (!path.empty()) path.replace_filename("always_available_" + path.filename().string());
+        const bool loaded = mAlwaysAvailableRecipes.Load(path, stamp);
+        mAlwaysAvailableStart = mAlwaysAvailableSaved = std::chrono::steady_clock::now();
+        std::fprintf(stderr, "TRIAEVUM_ALWAYS_AVAILABLE_RECIPES loaded=%u recipes=%zu\n", loaded ? 1U : 0U,
+                     mAlwaysAvailableRecipes.Size());
+        // A driver that knows them returns them all at once: no scene then
+        // starts without them. Otherwise the rest follows during the title.
+        while (std::chrono::steady_clock::now() - mAlwaysAvailableStart < std::chrono::milliseconds(1500)) {
+            PumpAlwaysAvailableRecipes(mPreparationQueue->Threads());
+            if (mAlwaysAvailableInFlight.empty()) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
     }
     std::fprintf(stderr, "TRIAEVUM_SHADER_PREPARATION mode=%s threads=%u libraries=%u all_libraries=%u\n",
         mNativePicaPreparationMode == NativePicaPreparationMode::Synchronous ? "sync"
@@ -720,6 +744,7 @@ void GfxRenderingAPIVulkan::Shutdown() {
         vkDeviceWaitIdle(mDevice);
         // Preparation still running finishes first: what it creates belongs
         // in the persisted pipeline caches.
+        if (mMonolithicAlwaysAvailable) mAlwaysAvailableRecipes.Save();
         JoinStartupPreparation();
         if (mPreparationQueue) mPreparationQueue->Drain();
         StorePipelineCache();

@@ -236,6 +236,8 @@ class NriPicaPipelineBridge final {
     [[nodiscard]] size_t OwnedPipelineCount() const;
     [[nodiscard]] size_t WrappedPipelineCount() const;
     [[nodiscard]] const std::string& UnavailableReason() const;
+    // Why the last BindOwnedDraw returned false.
+    [[nodiscard]] const char* LastBindFailure() const;
 #ifdef ENABLE_RENDERER3DS_NRI
     // The device's persisted pipeline cache, owned here (null before
     // InitializePipelineCache). Other pipelines of the device may use it.

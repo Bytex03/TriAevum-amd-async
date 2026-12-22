@@ -98,6 +98,48 @@ bool GfxRenderingAPIVulkan::AdoptNativePicaProgram(NativePicaShaderProgram& shad
     return true;
 }
 
+void GfxRenderingAPIVulkan::PumpAlwaysAvailableRecipes(size_t limit) {
+    if (!mMonolithicAlwaysAvailable || !mPreparationQueue) return;
+    std::erase_if(mAlwaysAvailableInFlight, [this](Renderer3ds::NriPicaPipelineId id) {
+        return mNriPicaPipelineBridge.PollOwnedPipeline(id) != Extension::NriPicaPipelineRequest::Pending;
+    });
+    auto& recipes = mAlwaysAvailableRecipes;
+    while (mAlwaysAvailableInFlight.size() < limit) {
+        while (mNextAlwaysAvailableRecipe < recipes.Size() && recipes.At(mNextAlwaysAvailableRecipe).Submitted)
+            ++mNextAlwaysAvailableRecipe;
+        size_t index = mNextAlwaysAvailableRecipe;
+        if (index >= recipes.Size()) break;
+        // What the scene is missing now goes first.
+        for (size_t i = index; i < recipes.Size(); ++i)
+            if (!recipes.At(i).Submitted && !recipes.At(i).Waiting.empty()) {
+                index = i;
+                break;
+            }
+        auto& recipe = recipes.At(index);
+        recipe.Submitted = true;
+        const Renderer3ds::NriPicaPipelineId id{mNextPicaPipelineId++};
+        if (mNriPicaPipelineBridge.RequestOwnedPipeline(id, recipe.Desc, Extension::NriPicaPipelineFactory::Default,
+                                                        *mPreparationQueue) ==
+            Extension::NriPicaPipelineRequest::Pending)
+            mAlwaysAvailableInFlight.push_back(id);
+        for (const auto waiting : recipe.Waiting)
+            (void)mNriPicaPipelineBridge.RequestOwnedPipeline(
+                waiting, recipe.Desc, Extension::NriPicaPipelineFactory::Default, *mPreparationQueue);
+        recipe.Waiting.clear();
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (mAlwaysAvailableInFlight.empty() && mAlwaysAvailableReported != recipes.Size()) {
+        mAlwaysAvailableReported = recipes.Size();
+        std::fprintf(stderr, "TRIAEVUM_ALWAYS_AVAILABLE_READY recipes=%zu frame=%llu seconds=%.1f\n", recipes.Size(),
+                     static_cast<unsigned long long>(mFrameCounter),
+                     std::chrono::duration<double>(now - mAlwaysAvailableStart).count());
+    }
+    if (recipes.Changed() && now - mAlwaysAvailableSaved > std::chrono::seconds(20)) {
+        mAlwaysAvailableSaved = now;
+        recipes.Save();
+    }
+}
+
 Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativePicaPipeline(
     const GfxNativePicaDrawView& draw,
     NativePicaShaderProgram& shader, bool writesReactiveMask,
@@ -107,6 +149,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
     bool recordInventory, bool outlineOcclusionOnly, bool requireVulkan,
     NativePicaPipelineAcquisition acquisition, bool* pending) {
     if (pending != nullptr) *pending = false;
+    const bool monolithicAlwaysAvailable = acquisition == NativePicaPipelineAcquisition::MonolithicAlwaysAvailable;
     if (recordInventory && mPicaPipelineInventory.Enabled()) {
         auto entry = Extension::DescribePicaGraphicsPipelineDraw(draw);
         entry.DescriptorSchemaVersion =
@@ -211,7 +254,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
     }
     if (!requireVulkan && record.NriPreparationAttempted) {
         // A creation of this record already started; Failed falls back below.
-        const auto state = acquisition == NativePicaPipelineAcquisition::Background
+        const auto state = acquisition == NativePicaPipelineAcquisition::Background || monolithicAlwaysAvailable
             ? mNriPicaPipelineBridge.PollOwnedPipeline(record.Id)
             : mNriPicaPipelineBridge.CompleteOwnedPipeline(record.Id);
         if (state == Extension::NriPicaPipelineRequest::Ready) return record;
@@ -219,7 +262,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
             if (pending != nullptr) *pending = true;
             return record;
         }
-        if (acquisition == NativePicaPipelineAcquisition::Libraries) return record;
+        if (acquisition == NativePicaPipelineAcquisition::Libraries || monolithicAlwaysAvailable) return record;
     }
 
     std::vector<VkVertexInputBindingDescription> bindings;
@@ -323,10 +366,21 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
                 static_cast<unsigned long long>(shader.NriFragmentSource.Id), static_cast<unsigned>(domain),
                 static_cast<unsigned>(appliedFeatures), static_cast<unsigned>(ActivePicaAttachmentRequirements().Key()),
                 recordInventory ? 1U : 0U, static_cast<unsigned>(acquisition));
-        if (acquisition == NativePicaPipelineAcquisition::Background && mPreparationQueue) {
+        if (monolithicAlwaysAvailable) {
+            // Slow to create: never ahead of the draw's own pipeline. The
+            // recipe is created once, a few at a time, and kept for later runs.
+            const size_t index = mAlwaysAvailableRecipes.Observe(nriPipeline);
+            if (index != Renderer3ds::PicaPipelineRecipeStore::kNone &&
+                !mAlwaysAvailableRecipes.At(index).Submitted) {
+                mAlwaysAvailableRecipes.At(index).Waiting.push_back(record.Id);
+                if (pending != nullptr) *pending = true;
+                return record;
+            }
+        }
+        if ((acquisition == NativePicaPipelineAcquisition::Background || monolithicAlwaysAvailable) && mPreparationQueue) {
             const auto state = mNriPicaPipelineBridge.RequestOwnedPipeline(
                 record.Id, nriPipeline, Extension::NriPicaPipelineFactory::Default, *mPreparationQueue,
-                Renderer3ds::DefersPendingNativePicaDraws() &&
+                Renderer3ds::DefersPendingNativePicaDraws() && !monolithicAlwaysAvailable &&
                     mNativePicaCompositionSchedule.Purpose() == Renderer3ds::PicaCompositionPurpose::NativeMemory);
             if (state == Extension::NriPicaPipelineRequest::Pending) {
                 if (pending != nullptr) *pending = true;
@@ -349,7 +403,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
     if (!requireVulkan && mNriPicaPipelineBridge.OwnedPipelineReady(record.Id))
         return record;
     // An always-available program never takes the compiling Vulkan fallback.
-    if (acquisition == NativePicaPipelineAcquisition::Libraries) return record;
+    if (acquisition == NativePicaPipelineAcquisition::Libraries || monolithicAlwaysAvailable) return record;
 
     if (!nativeVertexFormatsSupported)
         throw std::runtime_error("native PICA vertex format is not supported by this GPU and the "

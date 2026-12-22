@@ -195,6 +195,8 @@ size_t NriPicaPipelineBridge::OwnedPipelineCount() const {
 size_t NriPicaPipelineBridge::WrappedPipelineCount() const {
     return mBridge.WrappedPipelineCount();
 }
+const char* NriPicaPipelineBridge::LastBindFailure() const { return mBridge.LastBindFailure(); }
+
 const std::string& NriPicaPipelineBridge::UnavailableReason() const {
     return mBridge.UnavailableReason();
 }

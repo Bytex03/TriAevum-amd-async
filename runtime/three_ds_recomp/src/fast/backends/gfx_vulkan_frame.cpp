@@ -243,6 +243,9 @@ void GfxRenderingAPIVulkan::StartFrame() {
     if (!mInitialized || mFrameActive || mFrameSubmitted) {
         return;
     }
+    // Half of the threads: the other half serves the draws' own pipelines.
+    // Few in flight also keep the exit short (it completes what started).
+    if (mPreparationQueue) PumpAlwaysAvailableRecipes(std::max(1U, mPreparationQueue->Threads() / 2U));
     // Guest completion survives presentations. A visual replay, however, must
     // capture this sample's source image again instead of reusing alpha zero.
     std::erase_if(mHandledNativePicaTextureCopies,

@@ -123,6 +123,15 @@ target_include_directories(vulkan_device_path_tests PRIVATE ../include)
 target_link_libraries(vulkan_device_path_tests PRIVATE Vulkan::Vulkan)
 add_test(NAME vulkan_device_path_tests COMMAND vulkan_device_path_tests)
 
+add_executable(pica_pipeline_recipe_store_tests
+    pica_pipeline_recipe_store_tests.cpp
+    ../src/fast/renderer3ds/pica_pipeline_recipe_store.cpp)
+target_compile_features(pica_pipeline_recipe_store_tests PRIVATE cxx_std_20)
+target_include_directories(pica_pipeline_recipe_store_tests PRIVATE ../include)
+target_compile_definitions(pica_pipeline_recipe_store_tests PRIVATE ENABLE_RENDERER3DS_VULKAN)
+target_link_libraries(pica_pipeline_recipe_store_tests PRIVATE Vulkan::Vulkan)
+add_test(NAME pica_pipeline_recipe_store_tests COMMAND pica_pipeline_recipe_store_tests)
+
 if(TARGET SDL2::SDL2)
     add_executable(sdl_video_driver_policy_tests sdl_video_driver_policy_tests.cpp)
     target_compile_features(sdl_video_driver_policy_tests PRIVATE cxx_std_20)

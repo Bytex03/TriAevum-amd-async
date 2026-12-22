@@ -226,6 +226,7 @@ struct NriPicaPipelineBridge::Impl {
     NriPicaPipelineStatistics Statistics;
     NriPicaInterop* Interop = nullptr;
     std::string Reason = "NRI PICA pipeline bridge is not initialized";
+    const char* BindFailure = "";
 #ifdef ENABLE_RENDERER3DS_NRI
     std::unordered_map<VkPipeline, nri::Pipeline*> Pipelines;
     std::map<NriPicaPipelineId, std::shared_ptr<nri::Pipeline>> OwnedPipelines;
@@ -918,6 +919,12 @@ bool NriPicaPipelineBridge::CreateOwnedPipeline(
     if (owned) {
         std::lock_guard statistics(mImpl->StatisticsMutex);
         ++mImpl->Statistics.OwnedReuses;
+    } else if (const auto pending = mImpl->PendingCreations.find(key); pending != mImpl->PendingCreations.end()) {
+        // Being created in the background: adopt that object, never a second
+        // one under the same key.
+        pending->second->Ids.push_back(pipelineId);
+        mImpl->PendingOwned.emplace(pipelineId, pending->second);
+        return CompleteOwnedPipeline(pipelineId) == NriPicaPipelineRequest::Ready;
     } else {
         auto* pipeline = CreatePipeline(desc, factory);
         if (!pipeline) {
@@ -940,6 +947,10 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
     (void)desc;
     return false;
 #else
+    const auto fail = [this](const char* reason) {
+        mImpl->BindFailure = reason;
+        return false;
+    };
     mImpl->LastDrawUploadsOwned = false;
     mImpl->LastDrawUploadBytes = 0;
     if (!Available() || !mImpl->OwnedDraws ||
@@ -953,7 +964,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         desc.StorageImage == VK_NULL_HANDLE ||
         desc.StorageFormat == VK_FORMAT_UNDEFINED ||
         desc.StorageWidth == 0U || desc.StorageHeight == 0U)
-        return false;
+        return fail("incomplete draw description");
     const auto pipeline =
         mImpl->OwnedPipelines.find(desc.PipelineId);
     nri::CommandBuffer* command =
@@ -965,7 +976,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
     if (pipeline == mImpl->OwnedPipelines.end() ||
         command == nullptr || core == nullptr || device == nullptr ||
         frame.Pools.empty())
-        return false;
+        return fail("pipeline not ready or no command buffer");
     if (frame.FrameId != desc.FrameId) {
         for (nri::Descriptor* view : frame.TransientViews)
             core->DestroyDescriptor(view);
@@ -980,7 +991,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
     // pools and reuse every block only when this frame slot's fence has passed.
     if (poolIndex == frame.Pools.size() &&
         !mImpl->AddDescriptorPool(frame, *core, *device))
-        return false;
+        return fail("descriptor pool allocation");
     auto& descriptorPool = frame.Pools[poolIndex];
 
     nri::Buffer* uniformBuffer = nullptr;
@@ -1031,7 +1042,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
                     desc.VertexMappedMemory,
                     static_cast<size_t>(desc.VertexBufferSize)),
                 vertexRanges, copiedBytes))
-            return false;
+            return fail("upload arena copy");
         uniformBuffer = frame.UploadArena->UniformBuffer();
         vertexBuffer = frame.UploadArena->VertexBuffer();
         mImpl->LastDrawUploadsOwned = true;
@@ -1044,11 +1055,11 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
             !mImpl->Interop->WrapBuffer(
                 desc.VertexBuffer, desc.VertexBufferSize,
                 desc.VertexMappedMemory))
-            return false;
+            return fail("buffer wrap");
         uniformBuffer = mImpl->Interop->Buffer(desc.UniformBuffer);
         vertexBuffer = mImpl->Interop->Buffer(desc.VertexBuffer);
         if (uniformBuffer == nullptr || vertexBuffer == nullptr)
-            return false;
+            return fail("buffer lookup");
     }
 
     std::array<nri::Descriptor*, kNriPicaUniformBindingCount> constantBuffers{};
@@ -1056,7 +1067,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         const auto& source = desc.Uniforms[index];
         if (source.Size == 0U ||
             source.Offset + source.Size > desc.UniformBufferSize)
-            return false;
+            return fail("uniform range");
         // Optional, unused bindings may alias an existing uniform range.
         // Reuse its view too; only unique descriptors enter TransientViews.
         for (size_t previous = 0; previous < index; ++previous) {
@@ -1075,7 +1086,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         if (core->CreateBufferView(
                 view, constantBuffers[index]) !=
                 nri::Result::SUCCESS)
-            return false;
+            return fail("uniform view");
         frame.TransientViews.push_back(constantBuffers[index]);
     }
 
@@ -1084,11 +1095,11 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
     nri::Descriptor* seamBuffer = nullptr;
     if (desc.SeamGeometry.Size != 0) {
         if (!mImpl->Interop->WrapBuffer(desc.UniformBuffer, desc.UniformBufferSize, desc.UniformMappedMemory))
-            return false;
+            return fail("seam buffer wrap");
         const auto seamRange = desc.SeamGeometry;
         if (seamRange.Offset > desc.UniformBufferSize ||
             seamRange.Size > desc.UniformBufferSize - seamRange.Offset)
-            return false;
+            return fail("seam range");
         nri::BufferViewDesc seamView{};
         seamView.buffer = mImpl->Interop->Buffer(desc.UniformBuffer);
         seamView.type = nri::BufferView::STRUCTURED_BUFFER;
@@ -1096,7 +1107,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         seamView.offset = seamRange.Offset;
         seamView.size = seamRange.Size;
         if (core->CreateBufferView(seamView, seamBuffer) != nri::Result::SUCCESS)
-            return false;
+            return fail("seam view");
         frame.TransientViews.push_back(seamBuffer);
     } else {
         // Binding 26 is in every set, and the always-available surface programs
@@ -1106,7 +1117,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         if (frame.SeamFallback == nullptr || frame.SeamFallbackBuffer != desc.UniformBuffer) {
             if (desc.UniformBufferSize < 16U ||
                 !mImpl->Interop->WrapBuffer(desc.UniformBuffer, desc.UniformBufferSize, desc.UniformMappedMemory))
-                return false;
+                return fail("seam fallback wrap");
             nri::BufferViewDesc fallback{};
             fallback.buffer = mImpl->Interop->Buffer(desc.UniformBuffer);
             fallback.type = nri::BufferView::STRUCTURED_BUFFER;
@@ -1115,7 +1126,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
             fallback.size = 16;
             nri::Descriptor* view = nullptr;
             if (core->CreateBufferView(fallback, view) != nri::Result::SUCCESS)
-                return false;
+                return fail("seam fallback view");
             frame.TransientViews.push_back(view);
             frame.SeamFallback = view;
             frame.SeamFallbackBuffer = desc.UniformBuffer;
@@ -1143,11 +1154,11 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
                 source.Image, source.Format, VK_IMAGE_TYPE_2D,
                 source.Usage, source.Width, source.Height,
                 source.MipLevels))
-            return false;
+            return fail("texture description or wrap");
         textures[index] =
             mImpl->Interop->TextureView(source.Image, false);
         if (textures[index] == nullptr)
-            return false;
+            return fail("texture view");
         const NriPicaSamplerKey key{
             source.MinFilter, source.MagFilter, source.MipmapMode,
             source.AddressU, source.AddressV, source.MipBias,
@@ -1185,7 +1196,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
                     samplerDesc, sampler->second) !=
                     nri::Result::SUCCESS) {
                 mImpl->Samplers.erase(sampler);
-                return false;
+                return fail("sampler");
             }
         }
         samplers[index] = sampler->second;
@@ -1196,11 +1207,11 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
             desc.StorageImage, desc.StorageFormat, VK_IMAGE_TYPE_2D,
             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
             desc.StorageWidth, desc.StorageHeight, 1U))
-        return false;
+        return fail("storage image wrap");
     nri::Descriptor* storage =
         mImpl->Interop->TextureView(desc.StorageImage, true);
     if (storage == nullptr)
-        return false;
+        return fail("storage image view");
 
     nri::DescriptorSet* set =
         descriptorPool.Sets[frame.Used++ % mImpl->DescriptorSetsPerPool];
@@ -1265,7 +1276,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
             binding.Offset > desc.VertexBufferSize ||
             binding.Size >
                 desc.VertexBufferSize - binding.Offset)
-            return false;
+            return fail("vertex binding range");
         const nri::VertexBufferDesc vertex{
             vertexBuffer, binding.Offset, binding.Stride};
         core->CmdSetVertexBuffers(
@@ -1315,7 +1326,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         if (desc.IndexOffset > desc.VertexBufferSize ||
             indexBytes >
                 desc.VertexBufferSize - desc.IndexOffset)
-            return false;
+            return fail("index range");
         core->CmdSetIndexBuffer(
             *command, *vertexBuffer, desc.IndexOffset,
             nri::IndexType::UINT16);
@@ -1513,6 +1524,8 @@ size_t NriPicaPipelineBridge::WrappedPipelineCount() const {
     return 0U;
 #endif
 }
+const char* NriPicaPipelineBridge::LastBindFailure() const { return mImpl->BindFailure; }
+
 const std::string&
 NriPicaPipelineBridge::UnavailableReason() const {
     return mImpl->Reason;

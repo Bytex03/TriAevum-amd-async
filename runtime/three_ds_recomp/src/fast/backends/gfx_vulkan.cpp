@@ -479,7 +479,7 @@ void GfxRenderingAPIVulkan::RegisterTitlePassPrograms(std::span<const Renderer::
 
 bool GfxRenderingAPIVulkan::UsesAlwaysAvailablePrograms() const {
     return mNativePicaPreparationMode == NativePicaPreparationMode::Hybrid ||
-           mNativePicaPreparationMode == NativePicaPreparationMode::Uber;
+           mNativePicaPreparationMode == NativePicaPreparationMode::Uber || mMonolithicAlwaysAvailable;
 }
 
 void GfxRenderingAPIVulkan::PrepareNativePicaPrograms(

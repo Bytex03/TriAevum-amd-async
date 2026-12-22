@@ -14,6 +14,7 @@
 #include "fast/renderer3ds/pica_temporal_history.h"
 #include "fast/renderer3ds/pica_motion_provenance.h"
 #include "fast/renderer3ds/pica_program_preparation.h"
+#include "fast/renderer3ds/pica_pipeline_recipe_store.h"
 #include "fast/renderer3ds/pica_preparation_queue.h"
 #include "fast/renderer3ds/pipeline_cache_flusher.h"
 #include "fast/renderer3ds/title_shader_preparation.h"
@@ -588,6 +589,9 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
         Background,
         // Fast link of prepared library parts (always-available programs).
         Libraries,
+        // Always-available program without libraries: a whole pipeline created
+        // by a preparation thread, ahead of the specialized ones.
+        MonolithicAlwaysAvailable,
     };
 
     enum class NativePicaUberUnavailable : uint8_t {
@@ -1357,6 +1361,17 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     // not), so the library policy no longer switches NRI's pipeline path.
     bool mExtendedDynamicStateEnabled = false;
     NativePicaPreparationMode mNativePicaPreparationMode = NativePicaPreparationMode::Synchronous;
+    // Complete preparation on a driver without pipeline libraries, whose draws
+    // still use an always-available program once its pipeline exists.
+    bool mMonolithicAlwaysAvailable = false;
+    // Its known pipelines, created a few at a time from StartFrame.
+    void PumpAlwaysAvailableRecipes(size_t limit);
+    Renderer3ds::PicaPipelineRecipeStore mAlwaysAvailableRecipes;
+    std::vector<Renderer3ds::NriPicaPipelineId> mAlwaysAvailableInFlight;
+    size_t mNextAlwaysAvailableRecipe = 0;
+    std::chrono::steady_clock::time_point mAlwaysAvailableStart{};
+    std::chrono::steady_clock::time_point mAlwaysAvailableSaved{};
+    size_t mAlwaysAvailableReported = 0;
     // The draw being submitted only starts its program and pipeline
     // (PreparePicaSequenceDraw of a native-memory sequence).
     bool mNativePicaProgramOnlyDraw = false;

@@ -17,6 +17,10 @@ game waits for the driver, with freezes of up to several seconds.
 
 - A 3D scene draw of the top screen whose pipeline is not ready is left out of that frame and compiled in the
   background. Objects may appear slightly late, the first time only.
+- Such a draw first tries the engine's always-available ("uber") program, so it is seen while its own pipeline
+  compiles. Those pipelines take about 1.5 s each here: the game records the ones it uses
+  (`always_available_*.bin`, next to the pipeline cache) and creates them in the background at startup, 1-2 minutes
+  the first time and about 0.1 s later. `TRIAEVUM_MONOLITHIC_UBER=0` disables it; `=2` draws only with them.
 - UI, offscreen targets and native-memory replays (read back by the game) still wait, but the pipelines of a
   native-memory sequence are now requested together before it runs.
 - Up to 6 preparation threads instead of 3.
@@ -40,8 +44,10 @@ routes, so they are indicative, not a benchmark:
 | Deferred draws, clean log | 8 | 1.2 s |
 | Plus grouped requests, about 9 minutes | 7 | 0.56 s |
 
-**Limits.** Experimental. A first load with nothing compiled still stops for about 15 s. Short hitches remain in new
-areas. The DLSS module was not built. Only 6 of the project's 384 test programs were run; they pass.
+**Limits.** Experimental. One long session ended with `NRI PICA draw binding failed`; its cause is not known and it was not
+reproduced. Such a draw is now skipped and its reason logged (`NRI PICA draw skipped`) instead of ending the game. A first load with nothing compiled still stops for about 15 s. Short hitches remain in new
+areas. The DLSS module was not built. Only 7 test programs related to the changes were run (one is new); they pass. The first visit to an area may
+still need an always-available pipeline not recorded yet: those objects appear late.
 
 ## Español
 
@@ -52,6 +58,8 @@ espera al driver y se congela, a veces varios segundos.
 está lista, ese dibujo se omite en ese fotograma y se compila en segundo plano. Algún objeto puede aparecer un poco
 tarde, solo la primera vez. Los menús y las imágenes que el juego vuelve a leer siguen esperando, pero sus pipelines
 se encargan juntas. Se usan hasta 6 hilos en vez de 3.
+Antes de omitirlo se intenta dibujar con el shader universal del motor. El juego apunta los que usa y los prepara al
+arrancar (1-2 minutos la primera vez, en segundo plano). `TRIAEVUM_MONOLITHIC_UBER=0` lo apaga.
 
 **Arreglos, resultados y límites:** los de la sección en inglés. Es experimental y está probado en un solo PC.
 

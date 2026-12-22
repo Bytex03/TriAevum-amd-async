@@ -81,6 +81,8 @@ class NriPicaPipelineBridge final {
     [[nodiscard]] size_t OwnedPipelineCount() const;
     [[nodiscard]] size_t WrappedPipelineCount() const;
     [[nodiscard]] const std::string& UnavailableReason() const;
+    // Why the last BindOwnedDraw returned false.
+    [[nodiscard]] const char* LastBindFailure() const;
 
   private:
     class InteropAdapter;
