@@ -329,18 +329,16 @@ GLenum ToPicaGlVertexType(GfxNativePicaVertexFormat format) {
 }
 
 GLenum ToPicaGlWrap(uint8_t wrap) {
-    switch (wrap) {
-        case 0U: return GL_CLAMP_TO_EDGE;
+    // Bits above the 3-bit mode: border colour (DecodeTexture).
+    switch (wrap & 7U) {
+        case 0U:
+        case 4U: return GL_CLAMP_TO_EDGE;
         case 2U:
         case 6U:
         case 7U: return GL_REPEAT;
         case 3U: return GL_MIRRORED_REPEAT;
         case 1U:
-            throw std::runtime_error(
-                "PICA clamp-to-border requires border color state");
-        case 4U:
-        case 5U:
-            throw std::runtime_error("PICA asymmetric wrap is unsupported");
+        case 5U: return GL_CLAMP_TO_BORDER;
         default:
             throw std::runtime_error("invalid PICA texture wrap mode");
     }
@@ -934,6 +932,11 @@ PicaGlTexture& GetPicaGlTexture(
                         ToPicaGlWrap(texture.NativeWrapS));
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
                         ToPicaGlWrap(texture.NativeWrapT));
+        // Both axes of a unit share one border colour.
+        const uint32_t border = std::max(texture.NativeWrapS >> 3U, texture.NativeWrapT >> 3U);
+        const float borderColour = border == 2U ? 1.0F : 0.0F;
+        const float borderValues[4] = {borderColour, borderColour, borderColour, border != 0U ? 1.0F : 0.0F};
+        glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, borderValues);
     } catch (...) {
         glDeleteTextures(1, &result.Handle);
         state.Textures.erase(found);

@@ -196,6 +196,8 @@ nri::AddressMode ToNriAddressMode(VkSamplerAddressMode mode) {
             return nri::AddressMode::CLAMP_TO_EDGE;
         case VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT:
             return nri::AddressMode::MIRRORED_REPEAT;
+        case VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER:
+            return nri::AddressMode::CLAMP_TO_BORDER;
         default:
             return nri::AddressMode::REPEAT;
     }
@@ -215,6 +217,7 @@ struct NriPicaSamplerKey {
     float MaxLod = 0.0F;
     bool Integer = false;
     uint8_t Anisotropy = 1;
+    VkBorderColor BorderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 
     auto operator<=>(const NriPicaSamplerKey&) const = default;
 };
@@ -1162,7 +1165,7 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
         const NriPicaSamplerKey key{
             source.MinFilter, source.MagFilter, source.MipmapMode,
             source.AddressU, source.AddressV, source.MipBias,
-            source.MinLod, source.MaxLod, source.Integer, source.Anisotropy};
+            source.MinLod, source.MaxLod, source.Integer, source.Anisotropy, source.BorderColor};
         // Consecutive draws mostly repeat each slot's sampler. Equal keys are
         // equivalent under the map's ordering, and map entries live until
         // Shutdown resets the whole Impl, so the remembered descriptor is the
@@ -1191,6 +1194,15 @@ bool NriPicaPipelineBridge::BindOwnedDraw(
                 ToNriAddressMode(source.AddressV),
                 nri::AddressMode::REPEAT};
             samplerDesc.isInteger = source.Integer;
+            if (source.Integer) {
+                const uint32_t alpha = source.BorderColor == VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK ? 0U : 1U;
+                const uint32_t colour = source.BorderColor == VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE ? 1U : 0U;
+                samplerDesc.borderColor.ui = {colour, colour, colour, alpha};
+            } else {
+                const float alpha = source.BorderColor == VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK ? 0.0F : 1.0F;
+                const float colour = source.BorderColor == VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE ? 1.0F : 0.0F;
+                samplerDesc.borderColor.f = {colour, colour, colour, alpha};
+            }
             if (core->CreateSampler(
                     *mImpl->Interop->Device(),
                     samplerDesc, sampler->second) !=

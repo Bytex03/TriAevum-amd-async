@@ -742,6 +742,7 @@ VkSamplerCreateInfo GfxRenderingAPIVulkan::BuildTextureSamplerInfo(
     samplerInfo.addressModeU = ToVulkanAddressMode(texture.SamplerState.WrapS);
     samplerInfo.addressModeV = ToVulkanAddressMode(texture.SamplerState.WrapT);
     samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    samplerInfo.borderColor = ToVulkanBorderColor(texture.SamplerState);
     samplerInfo.mipLodBias = texture.SamplerState.LodBias;
     const uint32_t highestUploadedMip = texture.UploadedMipLevels > 0
                                             ? texture.UploadedMipLevels - 1

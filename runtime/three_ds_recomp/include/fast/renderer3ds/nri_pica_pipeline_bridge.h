@@ -111,6 +111,8 @@ struct NriPicaTextureBindingDesc {
     bool Integer = false;
     // Anisotropic samples (1: off; Graphics.Textures.Anisotropy).
     uint8_t Anisotropy = 1;
+    // Read by the CLAMP_TO_BORDER address modes.
+    VkBorderColor BorderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 };
 
 inline constexpr size_t kNriPicaUniformBindingCount = 7U;

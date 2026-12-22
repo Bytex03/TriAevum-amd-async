@@ -3407,6 +3407,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 destination.MipmapMode = ToNativePicaVkMipmapMode(sampler.SamplerState.MinFilter);
                 destination.AddressU = ToNativePicaVkAddressMode(sampler.SamplerState.WrapS);
                 destination.AddressV = ToNativePicaVkAddressMode(sampler.SamplerState.WrapT);
+                destination.BorderColor = ToVulkanBorderColor(sampler.SamplerState);
                 destination.MipBias = sampler.SamplerState.LodBias;
                 const uint32_t highestMip = texture.UploadedMipLevels > 0U ? texture.UploadedMipLevels - 1U : 0U;
                 destination.MaxLod = static_cast<float>(std::min(sampler.SamplerState.MaxMipLevel, highestMip));

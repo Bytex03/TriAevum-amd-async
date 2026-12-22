@@ -215,6 +215,10 @@ VkSamplerAddressMode ToVulkanAddressMode(GfxNativeTextureWrap wrap) {
             return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
         case GfxNativeTextureWrap::Repeat:
             return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        case GfxNativeTextureWrap::ClampToTransparentBorder:
+        case GfxNativeTextureWrap::ClampToBlackBorder:
+        case GfxNativeTextureWrap::ClampToWhiteBorder:
+            return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     }
     return VK_SAMPLER_ADDRESS_MODE_REPEAT;
 }

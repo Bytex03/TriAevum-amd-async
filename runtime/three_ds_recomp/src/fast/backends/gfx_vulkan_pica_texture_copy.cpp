@@ -588,6 +588,7 @@ VkSampler GfxRenderingAPIVulkan::AcquireSharedGpuCopySampler(const TextureRecord
     key.MaxLodBits = bits(info.maxLod);
     key.AnisotropyEnable = info.anisotropyEnable;
     key.MaxAnisotropyBits = bits(info.maxAnisotropy);
+    key.BorderColor = static_cast<uint32_t>(info.borderColor);
     std::lock_guard lock(mGpuCopyImagePoolMutex);
     const auto found = mGpuCopySamplerCache.find(key);
     if (found != mGpuCopySamplerCache.end()) {

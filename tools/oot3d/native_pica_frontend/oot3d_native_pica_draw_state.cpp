@@ -125,6 +125,16 @@ Oot3dPicaTextureState DecodeTexture(
     result.MipLinear = (configuration & (1U << 24U)) != 0U;
     result.WrapT = static_cast<uint8_t>((configuration >> 8U) & 7U);
     result.WrapS = static_cast<uint8_t>((configuration >> 12U) & 7U);
+    // Clamp-to-border modes carry the unit's border colour (RGBA8 in the
+    // register before the dimensions) as the nearest colour every sampler
+    // supports, in the bits above the mode: 0 transparent black, 1 opaque
+    // black, 2 opaque white.
+    const uint32_t border = registers[base];
+    const uint32_t brightest = std::max({border & 0xFFU, (border >> 8U) & 0xFFU, (border >> 16U) & 0xFFU});
+    const uint8_t borderBits = static_cast<uint8_t>(
+        ((border >> 24U) < 0x80U ? 0U : brightest < 0x80U ? 1U : 2U) << 3U);
+    if (result.WrapS == 1U || result.WrapS == 5U) result.WrapS |= borderBits;
+    if (result.WrapT == 1U || result.WrapT == 5U) result.WrapT |= borderBits;
     result.Type = static_cast<uint8_t>((configuration >> 28U) & 7U);
     result.LodBiasRaw = DecodeSigned13(lod);
     result.MaxMipLevel = static_cast<uint8_t>((lod >> 16U) & 0xFU);

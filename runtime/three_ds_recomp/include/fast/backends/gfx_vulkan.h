@@ -161,6 +161,14 @@ struct VulkanShaderProgram {
     uint32_t ShadowCoordinateOffset = kAbsentAttribute;
 };
 
+// The border colour the clamp-to-border modes of a sampler carry.
+inline VkBorderColor ToVulkanBorderColor(const GfxNativeSamplerState& state) {
+    const auto uses = [&](GfxNativeTextureWrap wrap) { return state.WrapS == wrap || state.WrapT == wrap; };
+    return uses(GfxNativeTextureWrap::ClampToWhiteBorder) ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
+         : uses(GfxNativeTextureWrap::ClampToBlackBorder) ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
+                                                          : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+}
+
 class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
                                     public Extension::TitleRenderBackend,
                                     public Renderer3ds::PicaProgramPreparationBackend {

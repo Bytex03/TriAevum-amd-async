@@ -252,9 +252,13 @@ VkFormat ToNativeVkVertexFormat(GfxNativePicaVertexFormat format,
     throw std::runtime_error("invalid native PICA vertex format");
 }
 
+// The PICA mode, with the border colour of the border modes above its 3 bits
+// (DecodeTexture). Modes 4 and 5 behave as 0 and 1 for positive coordinates.
 GfxNativeTextureWrap DecodeNativePicaWrap(uint8_t wrap) {
-    switch (wrap) {
+    const uint8_t border = wrap >> 3U;
+    switch (wrap & 7U) {
         case 0:
+        case 4:
             return GfxNativeTextureWrap::ClampToEdge;
         case 2:
         case 6:
@@ -263,15 +267,13 @@ GfxNativeTextureWrap DecodeNativePicaWrap(uint8_t wrap) {
         case 3:
             return GfxNativeTextureWrap::MirroredRepeat;
         case 1:
-            throw std::runtime_error(
-                "native PICA clamp-to-border requires border color state");
-        case 4:
         case 5:
-            throw std::runtime_error(
-                "native PICA asymmetric wrap mode is unsupported");
-        default:
-            throw std::runtime_error("invalid native PICA texture wrap mode");
+            if (border == 0U) return GfxNativeTextureWrap::ClampToTransparentBorder;
+            if (border == 1U) return GfxNativeTextureWrap::ClampToBlackBorder;
+            if (border == 2U) return GfxNativeTextureWrap::ClampToWhiteBorder;
+            break;
     }
+    throw std::runtime_error("invalid native PICA texture wrap mode");
 }
 
 std::optional<Extension::GrassTextureWrap>
@@ -320,6 +322,10 @@ VkSamplerAddressMode ToNativePicaVkAddressMode(
             return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
         case GfxNativeTextureWrap::Repeat:
             return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+        case GfxNativeTextureWrap::ClampToTransparentBorder:
+        case GfxNativeTextureWrap::ClampToBlackBorder:
+        case GfxNativeTextureWrap::ClampToWhiteBorder:
+            return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
     }
     return VK_SAMPLER_ADDRESS_MODE_REPEAT;
 }

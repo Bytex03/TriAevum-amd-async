@@ -44,9 +44,10 @@ routes, so they are indicative, not a benchmark:
 | Deferred draws, clean log | 8 | 1.2 s |
 | Plus grouped requests, about 9 minutes | 7 | 0.56 s |
 
-**Limits.** Experimental. One long session ended with `NRI PICA draw binding failed`; its cause is not known and it was not
-reproduced. Such a draw is now skipped and its reason logged (`NRI PICA draw skipped`) instead of ending the game. A first load with nothing compiled still stops for about 15 s. Short hitches remain in new
-areas. The DLSS module was not built. Only 7 test programs related to the changes were run (one is new); they pass. The first visit to an area may
+**Limits.** Experimental. The game closed at every dawn because textures with a clamp-to-border wrap mode were not implemented; they are now,
+with the border colour rounded to transparent, black or white. A draw that cannot be bound is skipped and its reason logged
+(`NRI PICA draw skipped`) instead of ending the game. A first load with nothing compiled still stops for about 15 s. Short hitches remain in new
+areas. The DLSS module was not built. Only 12 test programs related to the changes were run; they pass. The first visit to an area may
 still need an always-available pipeline not recorded yet: those objects appear late.
 
 ## Español

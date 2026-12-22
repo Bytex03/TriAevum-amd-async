@@ -73,6 +73,10 @@ enum class NativeTextureWrap : uint8_t {
     ClampToEdge,
     Repeat,
     MirroredRepeat,
+    // Both axes of a texture unit share one border colour.
+    ClampToTransparentBorder,
+    ClampToBlackBorder,
+    ClampToWhiteBorder,
 };
 
 struct NativeSamplerState {

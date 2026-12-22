@@ -751,6 +751,25 @@ int main(int argc, char** argv) {
                 !decodedDraw.OutputMerger.Stencil.Enabled,
             "captured native OOT3D draw state decoded incorrectly");
 
+    // Clamp-to-border modes carry the nearest supported border colour above
+    // the 3-bit mode; every other mode ignores the border register.
+    {
+        const auto decodeWrap = [&](uint32_t wrapS, uint32_t wrapT, uint32_t border) {
+            auto packet = capturedDraw;
+            packet.Registers[0x081] = border;
+            packet.Registers[0x083] = (wrapS << 12U) | (wrapT << 8U);
+            Oot3dNativeGame::Oot3dPicaDecodedDrawState state;
+            Require(Oot3dNativeGame::DecodeOot3dPicaDrawState(packet, state, &error), error);
+            return std::pair<uint32_t, uint32_t>{state.Textures[0].WrapS, state.Textures[0].WrapT};
+        };
+        using Wraps = std::pair<uint32_t, uint32_t>;
+        Require(decodeWrap(1U, 1U, 0x00FFFFFFU) == Wraps{1U, 1U} &&
+                    decodeWrap(1U, 0U, 0xFF000000U) == Wraps{1U | (1U << 3U), 0U} &&
+                    decodeWrap(2U, 1U, 0xFFFFFFFFU) == Wraps{2U, 1U | (2U << 3U)} &&
+                    decodeWrap(3U, 2U, 0xFFFFFFFFU) == Wraps{3U, 2U},
+                "PICA texture border colour decoded incorrectly");
+    }
+
     Oot3dNativeGame::Oot3dPicaDrawPacket endShaderPacket{};
     endShaderPacket.VertexShader.Program[0] = 0x88000000U;
     endShaderPacket.VertexShader.ProgramWordCount = 1U;
