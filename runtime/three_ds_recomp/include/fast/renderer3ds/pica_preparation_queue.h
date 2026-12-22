@@ -33,12 +33,12 @@ class PicaPreparationTask final {
     std::atomic<State> mState{State::Queued};
 };
 
-// Opt-in: a scene draw whose pipeline is still being created is skipped, not
+// On unless TRIAEVUM_DEFER_PENDING_DRAWS=0: a scene draw whose pipeline is still being created is skipped, not
 // waited for (drivers without pipeline libraries have no program to draw with).
 inline bool DefersPendingNativePicaDraws() {
     static const bool enabled = [] {
         const char* value = std::getenv("TRIAEVUM_DEFER_PENDING_DRAWS");
-        return value != nullptr && std::string_view(value) == "1";
+        return value == nullptr || std::string_view(value) != "0";
     }();
     return enabled;
 }

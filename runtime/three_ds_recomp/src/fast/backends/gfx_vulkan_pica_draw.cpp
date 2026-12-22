@@ -2440,7 +2440,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
                 counters.UberToonDraws += decisions.Has(Extension::PicaEffectDecisions::Toon) ? 1U : 0U;
             }
         }
-        // TRIAEVUM_DEFER_PENDING_DRAWS=1: a presented 3D scene draw without a
+        // Renderer3ds::DefersPendingNativePicaDraws: a presented 3D scene draw without a
         // ready program is left out of this frame instead of stopping it; its
         // pipeline finishes on the preparation threads. UI, offscreen targets
         // and native-memory replays (read back by the guest) still complete.

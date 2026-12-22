@@ -1,6 +1,6 @@
 # TriAevum — Echoes of Time
 
-> **Unofficial fork / Fork no oficial.** Adds optional asynchronous pipeline compilation to reduce stutter on AMD
+> **Unofficial fork / Fork no oficial.** Adds asynchronous pipeline compilation to reduce stutter on AMD
 > GPUs under Windows (Moonfall Curse). All credit for TriAevum goes to
 > [coccofresco and contributors](https://github.com/coccofresco/TriAevum). No ROM or game data included.
 > Details / detalles: [docs/AMD_ASYNC_FORK.md](docs/AMD_ASYNC_FORK.md).

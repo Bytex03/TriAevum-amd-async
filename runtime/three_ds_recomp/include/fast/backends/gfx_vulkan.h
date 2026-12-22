@@ -605,7 +605,7 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
         uint64_t UberDraws = 0;
         uint64_t CompletedDraws = 0;
         // Scene draws left out while their pipeline was prepared, and the
-        // frames that had any (TRIAEVUM_DEFER_PENDING_DRAWS=1).
+        // frames that had any (DefersPendingNativePicaDraws).
         uint64_t DeferredDraws = 0;
         uint64_t DeferredFrames = 0;
         uint64_t LastDeferredFrame = UINT64_MAX;

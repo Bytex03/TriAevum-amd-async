@@ -13,7 +13,7 @@ user's own copy of the game, so it is not published either.
 **Problem.** On AMD under Windows the engine builds monolithic Vulkan pipelines. The first time something is drawn the
 game waits for the driver, with freezes of up to several seconds.
 
-**Change.** With `TRIAEVUM_DEFER_PENDING_DRAWS=1` (off by default):
+**Change.** On by default in this fork (`TRIAEVUM_DEFER_PENDING_DRAWS=0` restores waiting):
 
 - A 3D scene draw of the top screen whose pipeline is not ready is left out of that frame and compiled in the
   background. Objects may appear slightly late, the first time only.
@@ -48,7 +48,7 @@ areas. The DLSS module was not built. Only 6 of the project's 384 test programs 
 **Problema.** En AMD con Windows el motor crea pipelines monolíticas. La primera vez que se dibuja algo, el juego
 espera al driver y se congela, a veces varios segundos.
 
-**Cambio.** Con `TRIAEVUM_DEFER_PENDING_DRAWS=1` (apagado por defecto), si la pipeline de un dibujo de la escena 3D no
+**Cambio.** Activado de serie en este fork (`TRIAEVUM_DEFER_PENDING_DRAWS=0` lo apaga): si la pipeline de un dibujo de la escena 3D no
 está lista, ese dibujo se omite en ese fotograma y se compila en segundo plano. Algún objeto puede aparecer un poco
 tarde, solo la primera vez. Los menús y las imágenes que el juego vuelve a leer siguen esperando, pero sus pipelines
 se encargan juntas. Se usan hasta 6 hilos en vez de 3.
